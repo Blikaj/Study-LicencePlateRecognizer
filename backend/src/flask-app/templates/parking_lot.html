@@ -1,0 +1,281 @@
+{% extends "base.html" %}
+
+{% block title %}Парковочный лот{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <div class="dashboard-header">
+        <h1><i class="fas fa-parking"></i> Парковочный лот</h1>
+        <p>Автомобили, обнаруженные на парковке, но не привязанные к пользователям</p>
+        
+        <a href="{{ url_for('admin_dashboard') }}" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i> Назад к панели
+        </a>
+    </div>
+    
+    <div class="section">
+        <div class="row">
+            <div class="col-md-4">
+                <div class="card stat-card">
+                    <div class="card-body text-center">
+                        <h3 id="totalCars">0</h3>
+                        <p>Автомобилей в лоте</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card stat-card">
+                    <div class="card-body text-center">
+                        <h3 id="totalBalance">0</h3>
+                        <p>Общая задолженность</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card stat-card">
+                    <div class="card-body text-center">
+                        <h3 id="detectionsCount">0</h3>
+                        <p>Всего обнаружений</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card mt-4">
+            <div class="card-header">
+                <h3><i class="fas fa-list"></i> Автомобили в парковочном лоте</h3>
+                <div class="card-header-actions">
+                    <button class="btn btn-sm btn-success" onclick="refreshParkingLot()">
+                        <i class="fas fa-sync-alt"></i> Обновить
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div id="parkingLotTable" class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Номер</th>
+                                <th>Баланс</th>
+                                <th>Добавлен</th>
+                                <th>Обнаружений</th>
+                                <th>Статус</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="parkingLotBody">
+                            <!-- Данные будут загружены через AJAX -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <div id="loadingIndicator" class="text-center py-4">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="sr-only">Загрузка...</span>
+                    </div>
+                    <p class="mt-2">Загрузка данных...</p>
+                </div>
+                
+                <div id="emptyLotMessage" class="text-center py-5" style="display: none;">
+                    <i class="fas fa-parking fa-3x text-muted mb-3"></i>
+                    <h4>Парковочный лот пуст</h4>
+                    <p>Обнаруженные автомобили будут появляться здесь</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.stat-card {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border: none;
+}
+
+.stat-card h3 {
+    font-size: 2.5rem;
+    font-weight: bold;
+}
+
+.car-balance.positive {
+    color: #28a745;
+    font-weight: bold;
+}
+
+.car-balance.negative {
+    color: #dc3545;
+    font-weight: bold;
+}
+
+.action-buttons {
+    display: flex;
+    gap: 5px;
+}
+
+.action-buttons .btn-sm {
+    padding: 3px 8px;
+    font-size: 0.8rem;
+}
+</style>
+
+<script>
+// Загрузка данных парковочного лота
+function loadParkingLot() {
+    const loadingIndicator = document.getElementById('loadingIndicator');
+    const emptyLotMessage = document.getElementById('emptyLotMessage');
+    const parkingLotBody = document.getElementById('parkingLotBody');
+    
+    loadingIndicator.style.display = 'block';
+    emptyLotMessage.style.display = 'none';
+    parkingLotBody.innerHTML = '';
+    
+    fetch('/admin/get_parking_lot')
+        .then(response => response.json())
+        .then(data => {
+            loadingIndicator.style.display = 'none';
+            
+            if (data.success && data.parking_lot.length > 0) {
+                // Обновляем статистику
+                document.getElementById('totalCars').textContent = data.total;
+                document.getElementById('totalBalance').textContent = data.total_balance.toFixed(2) + ' руб.';
+                document.getElementById('detectionsCount').textContent = 
+                    data.parking_lot.reduce((sum, car) => sum + (car.detection_count || 0), 0);
+                
+                // Заполняем таблицу
+                let html = '';
+                data.parking_lot.forEach(car => {
+                    const addedDate = new Date(car.added_at).toLocaleDateString('ru-RU');
+                    const lastSeen = new Date(car.last_seen).toLocaleDateString('ru-RU');
+                    const balanceClass = car.parking_balance > 0 ? 'negative' : 'positive';
+                    
+                    html += `
+                    <tr>
+                        <td>
+                            <strong>${car.plate_number}</strong>
+                            <br>
+                            <small class="text-muted">ID: ${car.id.substring(0, 8)}...</small>
+                        </td>
+                        <td>
+                            <span class="car-balance ${balanceClass}">
+                                ${car.parking_balance.toFixed(2)} руб.
+                            </span>
+                        </td>
+                        <td>
+                            ${addedDate}
+                            <br>
+                            <small>Последнее: ${lastSeen}</small>
+                        </td>
+                        <td>${car.detection_count || 1}</td>
+                        <td>
+                            <span class="badge ${car.status === 'active' ? 'badge-success' : 'badge-secondary'}">
+                                ${car.status === 'active' ? 'Активен' : 'Неактивен'}
+                            </span>
+                        </td>
+                        <td>
+                            <div class="action-buttons">
+                                <button class="btn btn-sm btn-success" 
+                                        onclick="transferCar('${car.id}', '${car.plate_number}', ${car.parking_balance})"
+                                        title="Привязать к пользователю">
+                                    <i class="fas fa-user-plus"></i>
+                                </button>
+                                <button class="btn btn-sm btn-warning" 
+                                        onclick="adjustBalance('${car.id}', '${car.plate_number}', ${car.parking_balance})"
+                                        title="Изменить баланс">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button class="btn btn-sm btn-danger" 
+                                        onclick="removeCar('${car.id}', '${car.plate_number}')"
+                                        title="Удалить из лота">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    `;
+                });
+                
+                parkingLotBody.innerHTML = html;
+            } else {
+                emptyLotMessage.style.display = 'block';
+                document.getElementById('totalCars').textContent = '0';
+                document.getElementById('totalBalance').textContent = '0 руб.';
+                document.getElementById('detectionsCount').textContent = '0';
+            }
+        })
+        .catch(error => {
+            loadingIndicator.style.display = 'none';
+            alert('Ошибка загрузки данных: ' + error);
+        });
+}
+
+function refreshParkingLot() {
+    loadParkingLot();
+}
+
+function transferCar(carId, plateNumber, balance) {
+    // Используем функцию из основного скрипта
+    showTransferModal(plateNumber, balance);
+}
+
+function adjustBalance(carId, plateNumber, currentBalance) {
+    const amount = prompt(`Введите новую сумму для автомобиля ${plateNumber}\nТекущий баланс: ${currentBalance} руб.`, currentBalance);
+    
+    if (amount === null) return;
+    
+    const newAmount = parseFloat(amount);
+    if (isNaN(newAmount)) {
+        alert('Пожалуйста, введите корректное число');
+        return;
+    }
+    
+    const operation = confirm('Добавить к текущему балансу? (Отмена - установить новое значение)') ? 'add' : 'set';
+    
+    const formData = new FormData();
+    formData.append('amount', newAmount);
+    formData.append('operation', operation);
+    
+    fetch(`/admin/adjust_parking_lot_balance/${carId}`, {
+        method: 'POST',
+        body: formData
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert(data.message);
+            loadParkingLot();
+        } else {
+            alert('Ошибка: ' + data.error);
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+    });
+}
+
+function removeCar(carId, plateNumber) {
+    if (confirm(`Удалить автомобиль ${plateNumber} из парковочного лота?`)) {
+        fetch(`/admin/remove_from_parking_lot/${carId}`, {
+            method: 'POST'
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                alert(data.message);
+                loadParkingLot();
+            } else {
+                alert('Ошибка: ' + data.error);
+            }
+        })
+        .catch(error => {
+            alert('Ошибка сети: ' + error);
+        });
+    }
+}
+
+// Загружаем данные при загрузке страницы
+document.addEventListener('DOMContentLoaded', function() {
+    loadParkingLot();
+});
+</script>
+{% endblock %}

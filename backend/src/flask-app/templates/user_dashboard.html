@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+
+{% block title %}Личный кабинет{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <div class="dashboard-header">
+        <h1><i class="fas fa-tachometer-alt"></i> Личный кабинет</h1>
+        <p>Добро пожаловать, {{ username }}!</p>
+    </div>
+    
+    <div class="dashboard-actions">
+        <a href="{{ url_for('add_car') }}" class="btn btn-primary">
+            <i class="fas fa-car"></i> Добавить автомобиль
+        </a>
+    </div>
+    
+    <div class="section">
+        <h2><i class="fas fa-car"></i> Мои автомобили</h2>
+        
+        {% if cars %}
+        <div class="cards-grid">
+            {% for car in cars %}
+            <div class="card">
+                <div class="card-header">
+                    <h3>{{ car.plate_number }}</h3>
+                    {% if car.is_active %}
+                        <span class="badge badge-success">Активен</span>
+                    {% else %}
+                        <span class="badge badge-danger">Неактивен</span>
+                    {% endif %}
+                </div>
+                
+                <div class="card-body">
+                    <p><strong>Модель:</strong> {{ car.model or 'Не указана' }}</p>
+                    <p><strong>Цвет:</strong> {{ car.color or 'Не указан' }}</p>
+                    <p><strong>Баланс:</strong> 
+                        <span class="balance {% if car.parking_balance > 0 %}balance-positive{% else %}balance-zero{% endif %}">
+                            {{ car.parking_balance }} руб.
+                        </span>
+                    </p>
+                    <p><strong>Дата регистрации:</strong> {{ car.registration_date[:10] }}</p>
+                </div>
+                
+                <div class="card-footer">
+                    <button class="btn btn-pay" onclick="payParking('{{ car.id }}')">
+                        <i class="fas fa-credit-card"></i> Оплатить парковку
+                    </button>
+                    
+                    <form method="POST" action="{{ url_for('delete_car', car_id=car.id) }}" 
+                          onsubmit="return confirm('Удалить автомобиль?')" style="display: inline;">
+                        <button type="submit" class="btn btn-danger">
+                            <i class="fas fa-trash"></i> Удалить
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <i class="fas fa-car fa-3x"></i>
+            <h3>Автомобилей нет</h3>
+            <p>Добавьте свой первый автомобиль</p>
+            <a href="{{ url_for('add_car') }}" class="btn btn-primary">
+                <i class="fas fa-plus"></i> Добавить автомобиль
+            </a>
+        </div>
+        {% endif %}
+    </div>
+    
+    {% if payments %}
+    <div class="section">
+        <h2><i class="fas fa-history"></i> История платежей</h2>
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Сумма</th>
+                        <th>Тип</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for payment in payments %}
+                    <tr>
+                        <td>{{ payment.date[:16] }}</td>
+                        <td>{{ payment.amount }} руб.</td>
+                        <td>
+                            {% if payment.type == 'parking_payment' %}
+                                <span class="badge badge-info">Парковка</span>
+                            {% else %}
+                                <span class="badge badge-warning">Корректировка</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if payment.status == 'completed' %}
+                                <span class="badge badge-success">Успешно</span>
+                            {% else %}
+                                <span class="badge badge-danger">Ошибка</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Модальное окно для оплаты -->
+<div id="paymentModal" class="modal">
+    <div class="modal-content">
+        <span class="close">&times;</span>
+        <h3>Оплата парковки</h3>
+        <div id="modalBody">
+            <!-- Контент будет загружен через AJAX -->
+        </div>
+    </div>
+</div>
+
+<script>
+function payParking(carId) {
+    const modal = document.getElementById('paymentModal');
+    const modalBody = document.getElementById('modalBody');
+    
+    modalBody.innerHTML = `
+        <div class="loading">
+            <i class="fas fa-spinner fa-spin"></i> Загрузка...
+        </div>
+    `;
+    
+    modal.style.display = 'block';
+    
+    // Здесь можно сделать AJAX запрос для получения деталей автомобиля
+    setTimeout(() => {
+        modalBody.innerHTML = `
+            <form id="paymentForm" onsubmit="processPayment(event, '${carId}')">
+                <div class="form-group">
+                    <label>Сумма оплаты (руб.)</label>
+                    <input type="number" name="amount" value="100" min="1" max="10000" required class="form-control">
+                </div>
+                <div class="form-group">
+                    <p>Тестовый платеж. В реальной системе здесь была бы платежная форма.</p>
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-credit-card"></i> Оплатить
+                </button>
+            </form>
+        `;
+    }, 500);
+}
+
+function processPayment(event, carId) {
+    event.preventDefault();
+    const formData = new FormData(event.target);
+
+    fetch(`/pay_parking/${carId}`, {
+        method: 'POST',
+        body: formData
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('Оплата прошла успешно!');
+            location.reload();
+        } else {
+            alert('Ошибка: ' + data.error);
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+    });
+}
+
+// Закрытие модального окна
+document.querySelector('.close').onclick = function() {
+    document.getElementById('paymentModal').style.display = 'none';
+}
+
+window.onclick = function(event) {
+    const modal = document.getElementById('paymentModal');
+    if (event.target == modal) {
+        modal.style.display = 'none';
+    }
+}
+</script>
+{% endblock %}

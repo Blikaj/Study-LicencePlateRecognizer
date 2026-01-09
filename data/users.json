@@ -1,0 +1,14 @@
+{
+    "1198d65e-3e39-4453-8edd-3fde93d65a3f": {
+        "username": "admin",
+        "email": "admin@example.com",
+        "password_hash": "$2b$12$xKDnRStoZHDEQWJOeLEreefeaW/WcpxYWrZgptWNeY1dhhjRxkpjK",
+        "is_admin": true
+    },
+    "ef7572d2-a921-4e91-9a8c-b0b6d769f4ad": {
+        "username": "usermain",
+        "email": "test@test.com",
+        "password_hash": "$2b$12$FBJHS8PcP72MiZE.JnJO0e76kcZzgDuTaMlYMbtutz87/SPnoDjzO",
+        "is_admin": false
+    }
+}

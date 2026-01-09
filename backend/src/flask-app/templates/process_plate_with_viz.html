@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+
+{% block title %}Распознавание номера с визуализацией{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="dashboard-header">
+        <h1><i class="fas fa-camera"></i> Распознавание номера</h1>
+        <p>Загрузите фотографию для проверки наличия автомобиля в базе данных.</p>
+        
+        <a href="{{ url_for('admin_dashboard') }}" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i> Назад к панели
+        </a>
+    </div>
+    
+    <div class="section">
+        <form method="POST" enctype="multipart/form-data" action="{{ url_for('process_plate') }}">
+            <div class="form-group">
+                <label for="plate_photo">
+                    <i class="fas fa-camera"></i> Фотография номера
+                </label>
+                <input type="file" id="plate_photo" name="plate_photo" accept="image/*" required>
+                <div class="file-hint">
+                    Поддерживаемые форматы: JPG, PNG, GIF
+                </div>
+            </div>
+            
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-search"></i> Распознать
+                </button>
+            </div>
+        </form>
+    </div>
+    
+    {% if processing_result %}
+    <div class="results-section">
+        <h2><i class="fas fa-clipboard-check"></i> Результаты распознавания</h2>
+        
+        {% if processing_result.num_detections > 0 %}
+        <div class="alert alert-success">
+            <i class="fas fa-check-circle"></i>
+            Найдено <strong>{{ processing_result.num_detections }}</strong> номерных знаков
+        </div>
+        
+        <!-- Отображение изображений -->
+        <div class="row">
+            <!-- Исходное изображение -->
+            <div class="col-md-6">
+                <div class="card image-card">
+                    <div class="card-header">
+                        <h4><i class="fas fa-image"></i> Исходное изображение</h4>
+                    </div>
+                    <div class="card-body text-center">
+                        {% if processing_result.original_image_base64 %}
+                        <img src="data:image/jpeg;base64,{{ processing_result.original_image_base64 }}" 
+                             alt="Исходное изображение" 
+                             class="img-fluid result-image"
+                             style="max-height: 400px;">
+                        {% else %}
+                        <div class="alert alert-warning">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            Изображение не доступно
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Изображение с детекциями -->
+            <div class="col-md-6">
+                <div class="card image-card">
+                    <div class="card-header">
+                        <h4><i class="fas fa-search"></i> Распознанные номера</h4>
+                    </div>
+                    <div class="card-body text-center">
+                        {% if processing_result.visualization_base64 %}
+                        <img src="data:image/jpeg;base64,{{ processing_result.visualization_base64 }}" 
+                             alt="Распознанные номера" 
+                             class="img-fluid result-image"
+                             style="max-height: 400px;">
+                        <p class="text-muted mt-2">
+                            <small>Зеленые прямоугольники показывают обнаруженные номера</small>
+                        </p>
+                        {% else %}
+                        <div class="alert alert-warning">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            Визуализация не доступна
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Детали распознавания -->
+        <div class="row mt-4">
+            {% for result in processing_result.results %}
+            <div class="col-md-6">
+                <div class="card result-card {% if result.found_in_db %}found{% else %}not-found{% endif %}">
+                    <div class="card-header">
+                        <h4>Обнаружение #{{ result.detection_id }}</h4>
+                        <div class="confidence-badge">
+                            Уверенность: <span class="badge {% if result.confidence > 0.8 %}badge-success{% elif result.confidence > 0.6 %}badge-warning{% else %}badge-danger{% endif %}">
+                                {{ "%.2f"|format(result.confidence) }}
+                            </span>
+                        </div>
+                    </div>
+                    
+                    <div class="card-body">
+                        <div class="row">
+                            <!-- Область номера -->
+                            <div class="col-md-6">
+                                <h5><i class="fas fa-crop-alt"></i> Область номера</h5>
+                                {% if result.plate_region_base64 %}
+                                <div class="plate-region-container">
+                                    <img src="data:image/jpeg;base64,{{ result.plate_region_base64 }}" 
+                                         alt="Область номера" 
+                                         class="img-fluid plate-region"
+                                         style="max-height: 150px; border: 2px solid #ddd; border-radius: 5px;">
+                                </div>
+                                {% else %}
+                                <div class="alert alert-secondary">
+                                    <i class="fas fa-image"></i> Область не доступна
+                                </div>
+                                {% endif %}
+                            </div>
+                            
+                            <!-- Информация о номере -->
+                            <div class="col-md-6">
+                                <h5><i class="fas fa-info-circle"></i> Информация</h5>
+                                <div class="plate-info">
+                                    <p><strong>Распознанный номер:</strong></p>
+                                    <div class="plate-number-display">
+                                        <span class="plate-text {% if result.found_in_db %}text-success{% else %}text-warning{% endif %}">
+                                            {{ result.plate_number }}
+                                        </span>
+                                        {% if result.found_in_db %}
+                                        <span class="badge badge-success ml-2">
+                                            <i class="fas fa-check"></i> Найден в базе
+                                        </span>
+                                        {% else %}
+                                        <span class="badge badge-warning ml-2">
+                                            <i class="fas fa-times"></i> Не найден
+                                        </span>
+                                        {% endif %}
+                                    </div>
+                                    
+                                    <p class="mt-3"><strong>Координаты:</strong></p>
+                                    <div class="coordinates">
+                                        <small>
+                                            X: {{ result.bbox[0] }}, Y: {{ result.bbox[1] }}<br>
+                                            Ширина: {{ result.bbox[2] - result.bbox[0] }}px<br>
+                                            Высота: {{ result.bbox[3] - result.bbox[1] }}px
+                                        </small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Информация об автомобиле (если найден) -->
+                        {% if result.found_in_db and result.car_info %}
+                        <div class="car-details mt-3">
+                            <h5><i class="fas fa-car"></i> Информация об автомобиле</h5>
+                            <div class="alert alert-info">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <p><strong>Владелец:</strong><br>
+                                            {% for uid, user in users.items() if uid == result.car_info.user_id %}
+                                                {{ user.username }}
+                                            {% endfor %}
+                                        </p>
+                                        <p><strong>Модель:</strong><br>
+                                            {{ result.car_info.model or 'Не указана' }}
+                                        </p>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <p><strong>Цвет:</strong><br>
+                                            {{ result.car_info.color or 'Не указан' }}
+                                        </p>
+                                        <p><strong>Баланс:</strong><br>
+                                            {{ result.car_info.parking_balance }} руб.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        
+        {% else %}
+        <div class="alert alert-warning">
+            <i class="fas fa-exclamation-triangle"></i>
+            <strong>Номера не обнаружены</strong>
+            <p>На загруженном изображении не найдено номерных знаков.</p>
+        </div>
+        
+        <!-- Все равно показываем изображение -->
+        {% if processing_result.original_image_base64 %}
+        <div class="card image-card">
+            <div class="card-header">
+                <h4><i class="fas fa-image"></i> Загруженное изображение</h4>
+            </div>
+            <div class="card-body text-center">
+                <img src="data:image/jpeg;base64,{{ processing_result.original_image_base64 }}" 
+                     alt="Загруженное изображение" 
+                     class="img-fluid result-image"
+                     style="max-height: 500px;">
+            </div>
+        </div>
+        {% endif %}
+        {% endif %}
+        
+        {% if processing_result.error %}
+        <div class="alert alert-danger">
+            <i class="fas fa-times-circle"></i>
+            <strong>Ошибка обработки:</strong> {{ processing_result.error }}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<style>
+.result-image {
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+}
+
+.image-card {
+    margin-bottom: 20px;
+}
+
+.plate-region {
+    transition: transform 0.3s ease;
+}
+
+.plate-region:hover {
+    transform: scale(1.05);
+}
+
+.plate-number-display {
+    font-size: 1.5rem;
+    font-weight: bold;
+    padding: 10px;
+    background: #f8f9fa;
+    border-radius: 5px;
+    text-align: center;
+}
+
+.result-card.found {
+    border-left: 4px solid #28a745;
+}
+
+.result-card.not-found {
+    border-left: 4px solid #ffc107;
+}
+
+.confidence-badge {
+    float: right;
+}
+
+.car-details {
+    border-top: 1px solid #eee;
+    padding-top: 15px;
+}
+
+.coordinates {
+    background: #f8f9fa;
+    padding: 10px;
+    border-radius: 5px;
+    font-family: monospace;
+}
+</style>
+
+<script>
+// Автоматическая прокрутка к результатам после загрузки
+document.addEventListener('DOMContentLoaded', function() {
+    {% if processing_result %}
+    setTimeout(function() {
+        document.querySelector('.results-section').scrollIntoView({ 
+            behavior: 'smooth',
+            block: 'start'
+        });
+    }, 500);
+    {% endif %}
+});
+
+// Функция для увеличения области номера
+function zoomPlateRegion(imgElement) {
+    const modal = document.createElement('div');
+    modal.style.position = 'fixed';
+    modal.style.top = '0';
+    modal.style.left = '0';
+    modal.style.width = '100%';
+    modal.style.height = '100%';
+    modal.style.backgroundColor = 'rgba(0,0,0,0.8)';
+    modal.style.zIndex = '1000';
+    modal.style.display = 'flex';
+    modal.style.alignItems = 'center';
+    modal.style.justifyContent = 'center';
+    
+    const zoomedImg = document.createElement('img');
+    zoomedImg.src = imgElement.src;
+    zoomedImg.style.maxWidth = '90%';
+    zoomedImg.style.maxHeight = '90%';
+    zoomedImg.style.borderRadius = '5px';
+    zoomedImg.style.boxShadow = '0 5px 30px rgba(0,0,0,0.5)';
+    
+    modal.appendChild(zoomedImg);
+    modal.onclick = function() {
+        document.body.removeChild(modal);
+    };
+    
+    document.body.appendChild(modal);
+}
+
+// Добавляем обработчики клика на изображения областей номеров
+document.querySelectorAll('.plate-region').forEach(img => {
+    img.style.cursor = 'pointer';
+    img.onclick = function() {
+        zoomPlateRegion(this);
+    };
+});
+</script>
+{% endblock %}

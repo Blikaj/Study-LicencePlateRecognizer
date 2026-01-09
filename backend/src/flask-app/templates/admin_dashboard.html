@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+
+{% block title %}Админ панель{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <div class="dashboard-header">
+        <h1><i class="fas fa-cogs"></i> Административная панель</h1>
+        <p>Добро пожаловать, {{ username }}!</p>
+    </div>
+    
+    <!-- Статистика -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon">
+                <i class="fas fa-users"></i>
+            </div>
+            <div class="stat-info">
+                <h3>{{ stats.total_users }}</h3>
+                <p>Пользователей</p>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon">
+                <i class="fas fa-car"></i>
+            </div>
+            <div class="stat-info">
+                <h3>{{ stats.total_cars }}</h3>
+                <p>Автомобилей</p>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon">
+                <i class="fas fa-credit-card"></i>
+            </div>
+            <div class="stat-info">
+                <h3>{{ stats.total_payments }}</h3>
+                <p>Платежей</p>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon">
+                <i class="fas fa-check-circle"></i>
+            </div>
+            <div class="stat-info">
+                <h3>{{ stats.active_payments }}</h3>
+                <p>Активных</p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Действия администратора -->
+    <div class="dashboard-actions">
+        <a href="{{ url_for('process_plate') }}" class="btn btn-primary">
+            <i class="fas fa-camera"></i> Распознать номер
+        </a>
+    </div>
+    
+    <!-- Все автомобили -->
+    <div class="section">
+        <h2><i class="fas fa-list"></i> Все автомобили в системе</h2>
+        
+        {% if cars %}
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Номер</th>
+                        <th>Владелец</th>
+                        <th>Модель</th>
+                        <th>Цвет</th>
+                        <th>Баланс</th>
+                        <th>Статус</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for car in cars %}
+                    <tr>
+                        <td><strong>{{ car.plate_number }}</strong></td>
+                        <td>
+                            {% for uid, user in users.items() if uid == car.user_id %}
+                                {{ user.username }}
+                            {% endfor %}
+                        </td>
+                        <td>{{ car.model or '-' }}</td>
+                        <td>{{ car.color or '-' }}</td>
+                        <td>
+                            <span class="editable-balance" data-car-id="{{ car.id }}">
+                                {{ car.parking_balance }} руб.
+                            </span>
+                        </td>
+                        <td>
+                            {% if car.is_active %}
+                                <span class="badge badge-success">Активен</span>
+                            {% else %}
+                                <span class="badge badge-danger">Неактивен</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-warning" 
+                                    onclick="editBalance('{{ car.id }}', {{ car.parking_balance }})">
+                                <i class="fas fa-edit"></i> Изменить баланс
+                            </button>
+                            <form method="POST" action="{{ url_for('delete_car', car_id=car.id) }}" 
+                                  onsubmit="return confirm('Удалить автомобиль?')" style="display: inline;">
+                                <button type="submit" class="btn btn-sm btn-danger">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <i class="fas fa-car fa-3x"></i>
+            <h3>Автомобилей нет</h3>
+        </div>
+        {% endif %}
+    </div>
+    
+    <!-- Платежи -->
+    <div class="section">
+        <h2><i class="fas fa-history"></i> Последние платежи</h2>
+        
+        {% if payments %}
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Пользователь</th>
+                        <th>Автомобиль</th>
+                        <th>Сумма</th>
+                        <th>Тип</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for payment in payments[:10] %}
+                    <tr>
+                        <td>{{ payment.date[:16] }}</td>
+                        <td>
+                            {% for uid, user in users.items() if uid == payment.user_id %}
+                                {{ user.username }}
+                            {% endfor %}
+                        </td>
+                        <td>
+                            {% for car in cars if car.id == payment.car_id %}
+                                {{ car.plate_number }}
+                            {% endfor %}
+                        </td>
+                        <td>{{ payment.amount }} руб.</td>
+                        <td>
+                            {% if payment.type == 'parking_payment' %}
+                                <span class="badge badge-info">Парковка</span>
+                            {% else %}
+                                <span class="badge badge-warning">Корректировка</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if payment.status == 'completed' %}
+                                <span class="badge badge-success">Оплачено</span>
+                            {% elif payment.status == 'pending' %}
+                                <span class="badge badge-warning">Ожидает оплаты</span>
+                            {% else %}
+                                <span class="badge badge-danger">Ошибка</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Модальное окно для изменения баланса -->
+<div id="balanceModal" class="modal">
+    <div class="modal-content">
+        <span class="close-balance">&times;</span>
+        <h3>Изменение баланса</h3>
+        <div id="balanceModalBody">
+            <!-- Контент будет загружен через JS -->
+        </div>
+    </div>
+</div>
+
+<script>
+function editBalance(carId, currentBalance) {
+    const modal = document.getElementById('balanceModal');
+    const modalBody = document.getElementById('balanceModalBody');
+    
+    modalBody.innerHTML = `
+        <form id="balanceForm" onsubmit="updateBalance(event, '${carId}')">
+            <div class="form-group">
+                <label>Текущий баланс: ${currentBalance} руб.</label>
+                <input type="number" name="amount" value="${currentBalance}" 
+                       step="0.01" min="-10000" max="10000" required 
+                       class="form-control" placeholder="Введите новую сумму">
+            </div>
+            <button type="submit" class="btn btn-primary">
+                <i class="fas fa-save"></i> Сохранить
+            </button>
+        </form>
+    `;
+    
+    modal.style.display = 'block';
+}
+
+function updateBalance(event, carId) {
+    event.preventDefault();
+    const formData = new FormData(event.target);
+    
+    fetch(`/admin/update_balance/${carId}`, {
+        method: 'POST',
+        body: formData
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('Баланс обновлен!');
+            location.reload();
+        } else {
+            alert('Ошибка: ' + data.error);
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+    });
+}
+
+// Закрытие модальных окон
+document.querySelector('.close-balance').onclick = function() {
+    document.getElementById('balanceModal').style.display = 'none';
+}
+
+window.onclick = function(event) {
+    const modal = document.getElementById('balanceModal');
+    if (event.target == modal) {
+        modal.style.display = 'none';
+    }
+}
+</script>
+{% endblock %}

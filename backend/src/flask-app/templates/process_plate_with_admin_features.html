@@ -1,0 +1,813 @@
+{% extends "base.html" %}
+
+{% block title %}Распознавание номера - Админ{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="dashboard-header">
+        <h1><i class="fas fa-camera"></i> Распознавание номера (Админ)</h1>
+        <p>Загрузите фотографию для проверки наличия автомобиля в базе данных.</p>
+        
+        <div class="admin-controls">
+            <a href="{{ url_for('admin_dashboard') }}" class="btn btn-secondary">
+                <i class="fas fa-arrow-left"></i> Назад к панели
+            </a>
+            <a href="{{ url_for('get_parking_lot') }}" class="btn btn-info" target="_blank">
+                <i class="fas fa-parking"></i> Парковочный лот
+            </a>
+        </div>
+    </div>
+    
+    <div class="section">
+        <form method="POST" enctype="multipart/form-data" action="{{ url_for('process_plate') }}">
+            <div class="form-group">
+                <label for="plate_photo">
+                    <i class="fas fa-camera"></i> Фотография номера
+                </label>
+                <input type="file" id="plate_photo" name="plate_photo" accept="image/*" required>
+                <div class="file-hint">
+                    Поддерживаемые форматы: JPG, PNG, GIF
+                </div>
+            </div>
+            
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-search"></i> Распознать
+                </button>
+            </div>
+        </form>
+    </div>
+    
+    {% if processing_result %}
+    <div class="results-section">
+        <h2><i class="fas fa-clipboard-check"></i> Результаты распознавания</h2>
+        
+        {% if processing_result.num_detections > 0 %}
+        <div class="alert alert-success">
+            <i class="fas fa-check-circle"></i>
+            Найдено <strong>{{ processing_result.num_detections }}</strong> номерных знаков
+        </div>
+        
+        <!-- Отображение изображений -->
+        <div class="row">
+            <div class="col-md-6">
+                <div class="card image-card">
+                    <div class="card-header">
+                        <h4><i class="fas fa-image"></i> Исходное изображение</h4>
+                    </div>
+                    <div class="card-body text-center">
+                        {% if processing_result.original_image_base64 %}
+                        <img src="data:image/jpeg;base64,{{ processing_result.original_image_base64 }}" 
+                             alt="Исходное изображение" 
+                             class="img-fluid result-image">
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-6">
+                <div class="card image-card">
+                    <div class="card-header">
+                        <h4><i class="fas fa-search"></i> Распознанные номера</h4>
+                    </div>
+                    <div class="card-body text-center">
+                        {% if processing_result.visualization_base64 %}
+                        <img src="data:image/jpeg;base64,{{ processing_result.visualization_base64 }}" 
+                             alt="Распознанные номера" 
+                             class="img-fluid result-image">
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Детали распознавания с функциями администратора -->
+        <div class="row mt-4">
+            {% for result in processing_result.results %}
+            <div class="col-md-6">
+                <div class="card result-card 
+                    {% if result.found_in_db %}found-in-db
+                    {% elif result.in_parking_lot %}in-parking-lot
+                    {% else %}not-found{% endif %}">
+                    
+                    <div class="card-header">
+                        <h4>Обнаружение #{{ result.detection_id }}</h4>
+                        <div class="status-badges">
+                            {% if result.found_in_db %}
+                            <span class="badge badge-success">
+                                <i class="fas fa-user"></i> У пользователя
+                            </span>
+                            {% elif result.in_parking_lot %}
+                            <span class="badge badge-warning">
+                                <i class="fas fa-parking"></i> В парковочном лоте
+                            </span>
+                            {% else %}
+                            <span class="badge badge-danger">
+                                <i class="fas fa-question"></i> Не найден
+                            </span>
+                            {% endif %}
+                            <span class="badge 
+                                {% if result.confidence > 0.8 %}badge-success
+                                {% elif result.confidence > 0.6 %}badge-warning
+                                {% else %}badge-danger{% endif %}">
+                                Уверенность: {{ "%.2f"|format(result.confidence) }}
+                            </span>
+                        </div>
+                    </div>
+                    
+                    <div class="card-body">
+                        <!-- Область номера -->
+                        <div class="text-center mb-3">
+                            {% if result.plate_region_base64 %}
+                            <img src="data:image/jpeg;base64,{{ result.plate_region_base64 }}" 
+                                 alt="Область номера" 
+                                 class="img-fluid plate-region">
+                            {% endif %}
+                        </div>
+                        
+                        <!-- Информация о номере -->
+                        <div class="plate-info text-center mb-4">
+                            <h3 class="plate-number">{{ result.plate_number }}</h3>
+                        </div>
+                        
+                        <!-- Информация об автомобиле -->
+                        {% if result.found_in_db and result.car_info %}
+                        <div class="car-details">
+                            <h5><i class="fas fa-car"></i> Информация об автомобиле</h5>
+                            <div class="alert alert-info">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <p><strong>Владелец:</strong><br>
+                                            {% if result.user_info %}
+                                            {{ result.user_info.username }}
+                                            {% else %}
+                                            Неизвестно
+                                            {% endif %}
+                                        </p>
+                                        <p><strong>Модель:</strong><br>
+                                            {{ result.car_info.model or 'Не указана' }}
+                                        </p>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <p><strong>Текущий баланс:</strong><br>
+                                            {{ result.car_info.parking_balance }} руб.
+                                        </p>
+                                        <p><strong>Статус:</strong><br>
+                                            {% if result.car_info.is_active %}
+                                            <span class="badge badge-success">Активен</span>
+                                            {% else %}
+                                            <span class="badge badge-danger">Неактивен</span>
+                                            {% endif %}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Кнопки для автомобиля у пользователя -->
+                            <div class="admin-actions">
+                                <button class="btn btn-warning btn-sm mb-2" 
+                                        onclick="showAddChargeModal('{{ result.car_info.id }}', '{{ result.plate_number }}', {{ result.car_info.parking_balance }})">
+                                    <i class="fas fa-file-invoice-dollar"></i> Добавить счет
+                                </button>
+                            </div>
+                        </div>
+                        
+                        {% elif result.in_parking_lot and result.parking_lot_info %}
+                        <div class="parking-lot-details">
+                            <h5><i class="fas fa-parking"></i> В парковочном лоте</h5>
+                            <div class="alert alert-warning">
+                                <p><strong>Баланс:</strong> {{ result.parking_lot_info.parking_balance }} руб.</p>
+                                <p><strong>Добавлен:</strong> {{ result.parking_lot_info.added_at[:10] }}</p>
+                                <p><strong>Обнаружений:</strong> {{ result.parking_lot_info.detection_count }}</p>
+                            </div>
+                            
+                            <!-- Кнопки для автомобиля в парковочном лоте -->
+                            <div class="admin-actions">
+                                <button class="btn btn-success btn-sm mb-2" 
+                                        onclick="showTransferModal('{{ result.plate_number }}', {{ result.parking_lot_info.parking_balance }})">
+                                    <i class="fas fa-user-plus"></i> Привязать к пользователю
+                                </button>
+                                <button class="btn btn-danger btn-sm mb-2" 
+                                        onclick="removeFromParkingLot('{{ result.parking_lot_info.id }}', '{{ result.plate_number }}')">
+                                    <i class="fas fa-trash"></i> Удалить из лота
+                                </button>
+                            </div>
+                        </div>
+                        
+                        {% else %}
+                        <!-- Автомобиль не найден -->
+                        <div class="not-found-details">
+                            <div class="alert alert-danger">
+                                <i class="fas fa-exclamation-triangle"></i>
+                                <strong>Автомобиль не найден в базе данных</strong>
+                            </div>
+                            
+                            <!-- Кнопки для не найденного автомобиля -->
+                            <div class="admin-actions">
+                                <button class="btn btn-primary btn-sm mb-2" 
+                                        onclick="showAddToParkingLotModal('{{ result.plate_number }}')">
+                                    <i class="fas fa-parking"></i> Добавить в парковочный лот
+                                </button>
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        
+        {% else %}
+        <div class="alert alert-warning">
+            <i class="fas fa-exclamation-triangle"></i>
+            <strong>Номера не обнаружены</strong>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- Модальные окна для административных функций -->
+<div id="addChargeModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeModal('addChargeModal')">&times;</span>
+        <h3><i class="fas fa-file-invoice-dollar"></i> Добавить счет</h3>
+        <div id="addChargeModalBody"></div>
+    </div>
+</div>
+
+<div id="addToParkingLotModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeModal('addToParkingLotModal')">&times;</span>
+        <h3><i class="fas fa-parking"></i> Добавить в парковочный лот</h3>
+        <div id="addToParkingLotModalBody"></div>
+    </div>
+</div>
+
+<div id="transferModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeModal('transferModal')">&times;</span>
+        <h3><i class="fas fa-user-plus"></i> Привязать к пользователю</h3>
+        <div id="transferModalBody"></div>
+    </div>
+</div>
+
+<style>
+.admin-controls {
+    display: flex;
+    gap: 10px;
+    margin-top: 15px;
+}
+
+.result-card.found-in-db {
+    border-left: 4px solid #28a745;
+}
+
+.result-card.in-parking-lot {
+    border-left: 4px solid #ffc107;
+}
+
+.result-card.not-found {
+    border-left: 4px solid #dc3545;
+}
+
+.status-badges {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.plate-number {
+    font-family: 'Courier New', monospace;
+    font-size: 1.8rem;
+    font-weight: bold;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    padding: 10px;
+    border-radius: 5px;
+    display: inline-block;
+}
+
+.admin-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.plate-region {
+    max-height: 150px;
+    border: 2px solid #ddd;
+    border-radius: 5px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+}
+</style>
+
+<script>
+function showAddToParkingLotModal(plateNumber) {
+    const modal = document.getElementById('addToParkingLotModal');
+    const modalBody = document.getElementById('addToParkingLotModalBody');
+    
+    modalBody.innerHTML = `
+        <div class="modal-body-content">
+            <div class="alert alert-info">
+                <p><strong>Номер автомобиля:</strong> ${plateNumber}</p>
+                <p>Автомобиль будет добавлен в парковочный лот с начальным счетом на оплату.</p>
+            </div>
+            
+            <form id="addToParkingLotForm" onsubmit="addToParkingLot(event, '${plateNumber}')">
+                <div class="form-group">
+                    <label>Сумма счета (руб.)</label>
+                    <input type="number" name="amount" value="-100" min="-10000" max="0"
+                           step="10" required class="form-control">
+                    <small class="form-text text-muted">
+                        Сумма парковочного счета
+                    </small>
+                </div>
+                
+                <div class="form-group">
+                    <label>Описание</label>
+                    <input type="text" name="description" 
+                           value="Парковочный сбор" 
+                           class="form-control">
+                </div>
+                
+                <div class="quick-amounts mt-3">
+                    <p>Быстрый выбор суммы:</p>
+                    <div class="btn-group" role="group">
+                        <button type="button" class="btn btn-outline-secondary" onclick="setParkingAmount(-100)">100 ₽</button>
+                        <button type="button" class="btn btn-outline-secondary" onclick="setParkingAmount(-500)">500 ₽</button>
+                        <button type="button" class="btn btn-outline-secondary" onclick="setParkingAmount(-1000)">1000 ₽</button>
+                    </div>
+                </div>
+                
+                <div class="form-actions mt-4">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-plus"></i> Добавить в парковочный лот
+                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('addToParkingLotModal')">
+                        <i class="fas fa-times"></i> Отмена
+                    </button>
+                </div>
+            </form>
+        </div>
+    `;
+    
+    modal.style.display = 'block';
+}
+
+function setParkingAmount(amount) {
+    document.querySelector('#addToParkingLotForm input[name="amount"]').value = amount;
+}
+
+function addToParkingLot(event, plateNumber) {
+    event.preventDefault();
+    const formData = new FormData(event.target);
+    
+    // Показываем индикатор загрузки
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    const originalText = submitBtn.innerHTML;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Добавление...';
+    submitBtn.disabled = true;
+    
+    // Добавляем номер автомобиля в форму
+    formData.append('plate_number', plateNumber);
+    
+    fetch('/admin/add_to_parking_lot', {
+        method: 'POST',
+        body: formData,
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            // Показываем успешное сообщение
+            const modalBody = document.getElementById('addToParkingLotModalBody');
+            modalBody.innerHTML = `
+                <div class="text-center">
+                    <div class="alert alert-success">
+                        <i class="fas fa-check-circle fa-2x mb-3"></i>
+                        <h4>Успешно добавлено!</h4>
+                        <p>${data.message}</p>
+                    </div>
+                    <button class="btn btn-primary" onclick="location.reload()">
+                        <i class="fas fa-sync-alt"></i> Обновить страницу
+                    </button>
+                </div>
+            `;
+        } else {
+            alert('Ошибка: ' + data.error);
+            submitBtn.innerHTML = originalText;
+            submitBtn.disabled = false;
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+        submitBtn.innerHTML = originalText;
+        submitBtn.disabled = false;
+    });
+}
+
+function showAddChargeModal(carId, plateNumber, currentBalance) {
+    const modal = document.getElementById('addChargeModal');
+    const modalBody = document.getElementById('addChargeModalBody');
+    
+    // Экранируем значения
+    const safeCarId = carId.replace(/'/g, "\\'").replace(/"/g, '\\"');
+    const safePlateNumber = plateNumber.replace(/'/g, "\\'").replace(/"/g, '\\"');
+
+    modalBody.innerHTML = `
+        <div class="modal-body-content">
+            <div class="alert alert-warning">
+                <p><strong>Автомобиль:</strong> ${safePlateNumber}</p>
+                <p><strong>Текущий баланс:</strong> ${currentBalance} руб.</p>
+                <p>Счет будет добавлен к текущему балансу автомобиля.</p>
+            </div>
+
+            <form id="addChargeForm">
+                <!-- Скрытое поле для car_id -->
+                <input type="hidden" name="car_id" value="${safeCarId}">
+
+                <div class="form-group">
+                    <label>Сумма счета (руб.)</label>
+                    <input type="number" name="amount" value="100" min="0" max="10000"
+                           step="10" required class="form-control">
+                    <small class="form-text text-muted">
+                        Сумма будет вычтена из баланса автомобиля
+                    </small>
+                </div>
+
+                <div class="form-group">
+                    <label>Тип счета</label>
+                    <select name="type" class="form-control">
+                        <option value="parking_fee">Парковочный сбор</option>
+                        <option value="fine">Штраф</option>
+                        <option value="service">Услуга</option>
+                        <option value="other">Другое</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Описание</label>
+                    <input type="text" name="description"
+                           placeholder="Например: Парковка на территории"
+                           class="form-control">
+                </div>
+
+                <div class="form-group">
+                    <div class="alert alert-info">
+                        <p><strong>Новый баланс будет:</strong> <span id="newBalanceCalc">${currentBalance - 100}</span> руб.</p>
+                    </div>
+                </div>
+
+                <div class="form-actions mt-4">
+                    <button type="button" class="btn btn-warning"
+                            onclick="handleAddCharge('${safeCarId}', '${safePlateNumber}', ${currentBalance})">
+                        <i class="fas fa-file-invoice-dollar"></i> Добавить счет
+                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('addChargeModal')">
+                        <i class="fas fa-times"></i> Отмена
+                    </button>
+                </div>
+            </form>
+        </div>
+    `;
+
+    modal.style.display = 'block';
+
+    // Обновляем расчет нового баланса
+    document.querySelector('#addChargeForm input[name="amount"]').addEventListener('input', function(e) {
+        const amount = parseFloat(e.target.value) || 0;
+        document.getElementById('newBalanceCalc').textContent = currentBalance - amount;
+    });
+}
+
+function handleAddCharge(carId, plateNumber, currentBalance) {
+    const form = document.getElementById('addChargeForm');
+    if (!form) {
+        alert('Форма не найдена');
+        return;
+    }
+
+    const formData = new FormData(form);
+
+    // Убедимся, что car_id передан (добавляем, если его нет)
+    if (!formData.has('car_id')) {
+        formData.append('car_id', carId);
+    }
+
+    const submitBtn = form.querySelector('.btn-warning');
+    const originalText = submitBtn.innerHTML;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Добавление...';
+    submitBtn.disabled = true;
+
+    fetch('/admin/add_charge_to_car', {
+        method: 'POST',
+        body: formData,
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            const modalBody = document.getElementById('addChargeModalBody');
+            modalBody.innerHTML = `
+                <div class="text-center">
+                    <div class="alert alert-success">
+                        <i class="fas fa-check-circle fa-2x mb-3"></i>
+                        <h4>Счет добавлен!</h4>
+                        <p>${data.message}</p>
+                        <p><strong>Новый баланс:</strong> ${data.new_balance} руб.</p>
+                    </div>
+                    <button class="btn btn-primary" onclick="location.reload()">
+                        <i class="fas fa-sync-alt"></i> Обновить страницу
+                    </button>
+                </div>
+            `;
+        } else {
+            alert('Ошибка: ' + data.error);
+            submitBtn.innerHTML = originalText;
+            submitBtn.disabled = false;
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+        submitBtn.innerHTML = originalText;
+        submitBtn.disabled = false;
+    });
+}
+
+function addChargeToCar(event, carId, plateNumber, currentBalance) {
+    event.preventDefault();
+    const formData = new FormData(event.target);
+    
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    const originalText = submitBtn.innerHTML;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Добавление...';
+    submitBtn.disabled = true;
+    
+    fetch('/admin/add_charge_to_car', {
+        method: 'POST',
+        body: formData,
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            const modalBody = document.getElementById('addChargeModalBody');
+            modalBody.innerHTML = `
+                <div class="text-center">
+                    <div class="alert alert-success">
+                        <i class="fas fa-check-circle fa-2x mb-3"></i>
+                        <h4>Счет добавлен!</h4>
+                        <p>${data.message}</p>
+                        <p><strong>Новый баланс:</strong> ${data.new_balance} руб.</p>
+                    </div>
+                    <button class="btn btn-primary" onclick="location.reload()">
+                        <i class="fas fa-sync-alt"></i> Обновить страницу
+                    </button>
+                </div>
+            `;
+        } else {
+            alert('Ошибка: ' + data.error);
+            submitBtn.innerHTML = originalText;
+            submitBtn.disabled = false;
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+        submitBtn.innerHTML = originalText;
+        submitBtn.disabled = false;
+    });
+}
+
+function showTransferModal(plateNumber, parkingBalance) {
+    const modal = document.getElementById('transferModal');
+    const modalBody = document.getElementById('transferModalBody');
+    
+    // Экранируем значения для безопасного использования в HTML
+    const safePlateNumber = plateNumber.replace(/'/g, "\\'").replace(/"/g, '\\"');
+
+    // Загружаем список пользователей
+    fetch('/api/get_users')
+    .then(response => response.json())
+    .then(usersData => {
+        if (!usersData.success) {
+            modalBody.innerHTML = `<div class="alert alert-danger">Ошибка загрузки пользователей</div>`;
+            return;
+        }
+
+        const users = usersData.users || [];
+
+        modalBody.innerHTML = `
+            <div class="modal-body-content">
+                <div class="alert alert-info">
+                    <p><strong>Номер автомобиля:</strong> ${safePlateNumber}</p>
+                    <p><strong>Текущий баланс в лоте:</strong> ${parkingBalance} руб.</p>
+                </div>
+
+                <form id="transferForm">
+                    <div class="form-group">
+                        <label>Выберите пользователя</label>
+                        <select name="user_id" class="form-control" required>
+                            <option value="">Выберите пользователя...</option>
+                            ${users.map(user => `
+                                <option value="${user.id}">${user.username} (${user.email})</option>
+                            `).join('')}
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Модель автомобиля (опционально)</label>
+                        <input type="text" name="model" class="form-control"
+                               placeholder="Например: Toyota Camry">
+                    </div>
+
+                    <div class="form-group">
+                        <label>Цвет (опционально)</label>
+                        <input type="text" name="color" class="form-control"
+                               placeholder="Например: Черный">
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input type="checkbox" class="form-check-input" id="transferBalance"
+                               name="transfer_balance" checked>
+                        <label class="form-check-label" for="transferBalance">
+                            Перенести текущий баланс (${parkingBalance} руб.)
+                        </label>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-success" onclick="handleTransfer('${safePlateNumber}', ${parkingBalance})">
+                            <i class="fas fa-user-plus"></i> Привязать к пользователю
+                        </button>
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('transferModal')">
+                            <i class="fas fa-times"></i> Отмена
+                        </button>
+                    </div>
+                </form>
+            </div>
+        `;
+
+        modal.style.display = 'block';
+    })
+    .catch(error => {
+        modalBody.innerHTML = `<div class="alert alert-danger">Ошибка сети: ${error}</div>`;
+    });
+}
+
+function handleTransfer(plateNumber, parkingBalance) {
+    const form = document.getElementById('transferForm');
+    if (!form) {
+        alert('Форма не найдена');
+        return;
+    }
+
+    const formData = new FormData(form);
+
+    // Добавляем номер автомобиля в FormData
+    formData.append('plate_number', plateNumber);
+
+    const submitBtn = form.querySelector('.btn-success');
+    const originalText = submitBtn.innerHTML;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Привязка...';
+    submitBtn.disabled = true;
+
+    fetch('/admin/transfer_to_user', {
+        method: 'POST',
+        body: formData,
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            const modalBody = document.getElementById('transferModalBody');
+            modalBody.innerHTML = `
+                <div class="text-center">
+                    <div class="alert alert-success">
+                        <i class="fas fa-check-circle fa-2x mb-3"></i>
+                        <h4>Успешно привязано!</h4>
+                        <p>${data.message}</p>
+                    </div>
+                    <button class="btn btn-primary" onclick="location.reload()">
+                        <i class="fas fa-sync-alt"></i> Обновить страницу
+                    </button>
+                </div>
+            `;
+        } else {
+            alert('Ошибка: ' + data.error);
+            submitBtn.innerHTML = originalText;
+            submitBtn.disabled = false;
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+        submitBtn.innerHTML = originalText;
+        submitBtn.disabled = false;
+    });
+}
+
+function transferToUser(event, plateNumber, parkingBalance) {
+    event.preventDefault();
+    const formData = new FormData(event.target);
+    
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    const originalText = submitBtn.innerHTML;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Привязка...';
+    submitBtn.disabled = true;
+    
+    fetch('/admin/transfer_to_user', {
+        method: 'POST',
+        body: formData,
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            const modalBody = document.getElementById('transferModalBody');
+            modalBody.innerHTML = `
+                <div class="text-center">
+                    <div class="alert alert-success">
+                        <i class="fas fa-check-circle fa-2x mb-3"></i>
+                        <h4>Успешно привязано!</h4>
+                        <p>${data.message}</p>
+                    </div>
+                    <button class="btn btn-primary" onclick="location.reload()">
+                        <i class="fas fa-sync-alt"></i> Обновить страницу
+                    </button>
+                </div>
+            `;
+        } else {
+            alert('Ошибка: ' + data.error);
+            submitBtn.innerHTML = originalText;
+            submitBtn.disabled = false;
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+        submitBtn.innerHTML = originalText;
+        submitBtn.disabled = false;
+    });
+}
+
+function removeFromParkingLot(carId, plateNumber) {
+    if (!confirm(`Удалить автомобиль ${plateNumber} из парковочного лота?`)) {
+        return;
+    }
+    
+    fetch(`/admin/remove_from_parking_lot/${carId}`, {
+        method: 'POST',
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert(data.message);
+            location.reload();
+        } else {
+            alert('Ошибка: ' + (data.error || 'Неизвестная ошибка'));
+        }
+    })
+    .catch(error => {
+        alert('Ошибка сети: ' + error);
+    });
+}
+
+function closeModal(modalId) {
+    document.getElementById(modalId).style.display = 'none';
+}
+
+// Закрытие модальных окон при клике вне их
+window.onclick = function(event) {
+    if (event.target.classList.contains('modal')) {
+        event.target.style.display = 'none';
+    }
+}
+
+// API для получения пользователей (нужно добавить в Flask)
+</script>
+
+<script>
+// Дополнительный API endpoint для получения пользователей
+document.addEventListener('DOMContentLoaded', function() {
+    // Добавляем глобальную функцию для получения пользователей
+    window.getUsers = function() {
+        return fetch('/api/get_users')
+            .then(response => response.json())
+            .then(data => data.users || []);
+    };
+});
+</script>
+{% endblock %}

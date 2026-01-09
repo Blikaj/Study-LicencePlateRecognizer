@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Распознавание номера{% endblock %}
+
+{% block content %}
+<div class="form-container">
+    <div class="form-card">
+        <h2><i class="fas fa-camera"></i> Распознавание номера</h2>
+        <p class="form-description">
+            Загрузите фотографию для проверки наличия автомобиля в базе данных.
+        </p>
+        
+        <form method="POST" enctype="multipart/form-data" action="{{ url_for('process_plate') }}">
+            <div class="form-group">
+                <label for="plate_photo">
+                    <i class="fas fa-camera"></i> Фотография номера
+                </label>
+                <input type="file" id="plate_photo" name="plate_photo" accept="image/*" required>
+                <div class="file-hint">
+                    Поддерживаемые форматы: JPG, PNG, GIF
+                </div>
+            </div>
+            
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-search"></i> Проверить
+                </button>
+                <a href="{{ url_for('admin_dashboard') }}" class="btn btn-secondary">
+                    <i class="fas fa-arrow-left"></i> Назад
+                </a>
+            </div>
+        </form>
+        
+        {% if results %}
+        <div class="results-section">
+            <h3><i class="fas fa-clipboard-check"></i> Результаты распознавания</h3>
+            
+            {% for result in results %}
+            <div class="result-card {% if result.found_in_db %}found{% else %}not-found{% endif %}">
+                <div class="result-header">
+                    <h4>Номер: <strong>{{ result.plate_number }}</strong></h4>
+                    {% if result.found_in_db %}
+                        <span class="badge badge-success">Найден в базе</span>
+                    {% else %}
+                        <span class="badge badge-danger">Не найден</span>
+                    {% endif %}
+                </div>
+                
+                {% if result.found_in_db and result.car_info %}
+                <div class="result-details">
+                    <p><strong>Владелец:</strong> 
+                        {% for uid, user in users.items() if uid == result.car_info.user_id %}
+                            {{ user.username }}
+                        {% endfor %}
+                    </p>
+                    <p><strong>Модель:</strong> {{ result.car_info.model or 'Не указана' }}</p>
+                    <p><strong>Цвет:</strong> {{ result.car_info.color or 'Не указан' }}</p>
+                    <p><strong>Баланс:</strong> {{ result.car_info.parking_balance }} руб.</p>
+                    <p><strong>Дата регистрации:</strong> {{ result.car_info.registration_date[:10] }}</p>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
